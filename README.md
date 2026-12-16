@@ -10,6 +10,7 @@ Dự án mô phỏng luồng hành vi thương mại điện tử từ bộ dữ
 4. [Hướng dẫn chạy dự án](#hướng-dẫn-chạy-dự-án)
 5. [Cấu hình, kết quả và kiểm tra](#cấu-hình-kết-quả-và-kiểm-tra)
 6. [Hạn chế và hướng phát triển](#hạn-chế-và-hướng-phát-triển)
+7. [Nhánh Git](#nhánh-git)
 
 ## Luồng xử lý và chức năng đã triển khai
 
@@ -52,7 +53,8 @@ Xem [báo cáo đối chiếu yêu cầu](docs/AUDIT_REPORT.md), [luồng xử l
 | `src/streaming_etl.py`                           | Đọc Kafka, tính điểm trong cửa sổ trượt, lọc và ghi gợi ý, theo dõi giao dịch, xác định phiên và ghi thống kê. |
 | `src/inspect_batch.py`                           | Tìm các sự kiện Kafka thuộc một batch tính điểm bằng khoảng offset đã lưu.                                             |
 | `scripts/demo.sh`                                | Đọc `SO_DONG` từ `.env`, tạo lần chạy mới và cung cấp lệnh xem log, đếm sự kiện, xem batch, chạy tiếp và dừng. |
-| `src/pyproject.toml`, `uv.lock`                | Khai báo phụ thuộc và phiên bản gói Python cho môi trường phát triển.                                                    |
+| `pyproject.toml`                                | Nằm ở thư mục gốc; khai báo Python 3.11 và phụ thuộc của dự án.                                                          |
+| `uv.lock`                                       | Nằm ở thư mục gốc, cạnh `pyproject.toml`; khóa phiên bản phụ thuộc dùng cho UV và Docker.                                 |
 | `notebooks/retail_rocket_eda.ipynb`              | Phân tích dữ liệu đầu vào: sự kiện, khách truy cập, sản phẩm, phiên và các xu hướng cơ bản.                      |
 | `notebooks/streaming_output_observability.ipynb` | Xem kết quả một lần chạy: số sự kiện, từng micro-batch, sự kiện thô, điểm, gợi ý, giao dịch và phiên.             |
 | `tests/test_streaming_etl.py`                    | Các bài kiểm tra logic Spark; không tự chạy khi khởi động Compose.                                                          |
@@ -65,7 +67,7 @@ Xem [báo cáo đối chiếu yêu cầu](docs/AUDIT_REPORT.md), [luồng xử l
 | `output/` hoặc `output_*/`                    | Kết quả sinh ra trong từng lần chạy; thư mục thực tế do `OUTPUT_HOST_DIR` chọn.                                          |
 | Volume `kafka-data`, `spark-checkpoints`       | Dữ liệu Kafka và trạng thái Spark của một Compose project; không nằm trong thư mục output.                                |
 
-Các thư mục kết quả như `output_500_demo/` là sản phẩm của một lần chạy cụ thể, không phải mã nguồn cần sửa. `data/item_candidates.csv` cũng là dữ liệu sinh ra; khi thay đổi thuật toán tạo ứng viên, cần dừng Spark, xóa hoặc tạo lại tệp này rồi khởi động Spark. Có thể tạo lại bằng lệnh `python3 src/build_candidates.py --input data/events_sorted.csv --output data/item_candidates.csv` nếu máy đã có Python 3.
+Các thư mục kết quả như `output_500_demo/` là sản phẩm của một lần chạy cụ thể, không phải mã nguồn cần sửa. `data/item_candidates.csv` cũng là dữ liệu sinh ra; khi thay đổi thuật toán tạo ứng viên, cần dừng Spark, xóa hoặc tạo lại tệp này rồi khởi động Spark. Có thể tạo lại bằng lệnh `uv run --locked python src/build_candidates.py --input data/events_sorted.csv --output data/item_candidates.csv` sau khi thiết lập UV như bên dưới.
 
 ## Dữ liệu và quy tắc xử lý
 
@@ -94,6 +96,35 @@ Watermark mặc định là `5 minutes` theo **thời gian sự kiện**. Sự k
 Phiên bản hiện tại chỉ xét điểm đạt ngưỡng, dùng một ứng viên cố định và giữ lịch sử gợi ý xuyên batch/cửa sổ/phiên. Không còn ghi `purchases/`. Đây là lựa chọn nghiệp vụ mới, thay cho điều kiện thêm giỏ và chưa mua của đề bài ban đầu.
 
 Khi chuyển từ bảng top 5, dừng Spark trước khi tạo lại ứng viên. `candidate-init` tự nhận diện bảng nhiều ứng viên và tạo lại top 1; bảng top 1 có sẵn được tái sử dụng. Khi đổi dữ liệu nguồn hoặc thuật toán, chạy builder không có `--ensure-top-one` để buộc tạo lại. Output cũ được giữ nguyên; một lần `start` mới tạo lịch sử gợi ý mới, còn chạy tiếp với cùng output sẽ giữ lịch sử chống lặp.
+
+### Môi trường Python với UV (khi chạy trên máy)
+
+Nếu chỉ chạy pipeline qua Docker, **không cần cài UV trên máy**. Khi build image producer, Dockerfile tự cài UV và chạy `uv sync --locked --no-dev --no-install-project` để cài phụ thuộc theo `uv.lock`; Spark dùng image riêng.
+
+Để chạy producer, các script Python hoặc notebook trên máy, cài UV bằng pipx nếu đã có pipx:
+
+```bash
+pipx install uv
+uv --version
+```
+
+Có thể dùng cách cài phù hợp với hệ điều hành tại [hướng dẫn chính thức của UV](https://docs.astral.sh/uv/getting-started/installation/). Sau đó, chạy từ **thư mục gốc dự án**:
+
+```bash
+uv sync --locked
+uv run --locked python src/build_candidates.py --help
+uv run --locked python src/producer.py --help
+```
+
+UV sử dụng Python 3.11 theo `pyproject.toml` và tạo môi trường `.venv/` (đã được Git ignore). Nếu máy chưa có Python phù hợp, UV có thể tải về. Không cần kích hoạt môi trường thủ công khi dùng `uv run`. Xem thêm [cách UV quản lý dự án](https://docs.astral.sh/uv/guides/projects/).
+
+Ví dụ chạy producer trên máy khi Kafka đã hoạt động và topic đã được tạo:
+
+```bash
+uv run --locked python src/producer.py --broker localhost:9092 --csv-path data/events_sorted.csv --limit 500
+```
+
+Producer chạy trên máy dùng cổng Kafka `localhost:9092`; producer trong Docker dùng `kafka:29092`. Producer đọc biến môi trường của tiến trình và tham số CLI, không tự nạp `.env`. Nếu đã chạy producer bằng Compose, chỉ chạy lệnh trên khi muốn phát thêm sự kiện. Spark vẫn chạy bằng Compose/`spark-submit` như hướng dẫn bên dưới; môi trường UV hiện chỉ khai báo phụ thuộc của producer.
 
 ### Script điều khiển lần chạy
 
@@ -224,9 +255,22 @@ Trong thư mục output đã chọn:
 
 ### Xem kết quả bằng notebook
 
-Mở [notebook quan sát output](notebooks/streaming_output_observability.ipynb) bằng Jupyter hoặc VS Code. Môi trường Python của notebook cần `pandas`, `pyarrow`, `matplotlib`, `ipykernel` và `jupyter`; nếu thiếu, cài bằng `python3 -m pip install pandas pyarrow matplotlib ipykernel jupyter` trong chính môi trường đó.
+Sau khi cài UV, chạy lệnh sau từ **thư mục gốc dự án** để mở Jupyter với các thư viện cần cho cả hai notebook:
 
-Chọn *streaming_output_observability.ipynb*  rồi run
+```bash
+uv run --locked --with jupyter --with pandas --with pyarrow --with matplotlib --with ipykernel jupyter notebook
+```
+
+Trong Jupyter, mở [notebook quan sát output](notebooks/streaming_output_observability.ipynb) hoặc [notebook EDA](notebooks/retail_rocket_eda.ipynb), chọn kernel Python của môi trường vừa chạy. Các gói thêm qua `--with` chỉ dùng cho lần chạy này, không được ghi vào `pyproject.toml` hoặc khóa phiên bản trong `uv.lock`. Tham khảo [hướng dẫn UV với Jupyter](https://docs.astral.sh/uv/guides/integration/jupyter/).
+
+Nếu dùng VS Code, cài các thư viện notebook vào `.venv/` rồi chọn kernel `.venv/bin/python` (Windows: `.venv\Scripts\python.exe`):
+
+```bash
+uv sync --locked
+uv pip install --python .venv pandas pyarrow matplotlib ipykernel jupyter
+```
+
+Các gói cài bổ sung này không nằm trong lockfile; `uv sync` lần sau có thể gỡ chúng, nên chạy lại lệnh cài khi cần.
 
 Ở cell cấu hình đầu tiên, chỉ đổi `OUTPUT_FOLDER = "..."` thành tên thư mục output cần xem, rồi chọn **Run All**. Notebook hiển thị số bản ghi Kafka đã vào truy vấn điểm, số batch, bản cập nhật cửa sổ, gợi ý, phiên đã đóng, bảng theo từng batch và mẫu sự kiện thô. Ở cell cuối, đổi `SELECTED_BATCH_ID` để xem toàn bộ thông tin của một batch điểm. Nếu Spark vẫn đang chạy, chạy lại từ cell **Nạp ảnh chụp output** để cập nhật kết quả.
 
@@ -281,3 +325,13 @@ sh scripts/demo.sh down
 5. Thử triển khai nhiều broker và Spark cluster với lưu trữ checkpoint bền vững, sau đó kiểm tra khả năng khôi phục khi có lỗi.
 
 Trước khi chia sẻ dự án qua Git, cần đưa các mã nguồn và tài liệu mới trong `src/`, `docker/`, `docs/`, `notebooks/`, `tests/` vào commit. Không đưa `.env` hay thư mục output của từng lần chạy vào commit.
+
+## Nhánh Git
+
+`main` là nhánh ổn định, nhánh mặc định và đã chứa bản demo hoàn chỉnh. `feature/streaming-demo` là nhánh phát triển demo đã được merge vào `main`; người chạy demo nên dùng `main`:
+
+```bash
+git clone https://github.com/Duongei/retail-rocket-streaming-demo.git
+cd retail-rocket-streaming-demo
+git switch main
+```
